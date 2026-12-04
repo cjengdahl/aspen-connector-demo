@@ -1,0 +1,109 @@
+name: Aspen Guardian + Adapt Test
+
+# Test harness for the two Guardian + Adapt input paths of aspen-connector:
+#   1. Mode A: full Snyk scan results + instruction file
+#   2. Mode B: hard-coded CWE list + instruction file
+#
+# Kept separate from the main demo (aspen.yml, which runs on pull_request):
+# this workflow runs only on pushes to the test branch. The connector supports
+# only push and pull_request events, so workflow_dispatch is not an option.
+# Each mode writes to its own instruction file under .github/aspen-test/ so
+# the demo's .github/ai-instructions.md is never touched.
+
+on:
+  push:
+    branches:
+      - test/guardian-adapt
+
+# Commit-back pushes to the branch. Don't let two runs race each other.
+concurrency:
+  group: aspen-guardian-adapt-test-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scan-results:
+    name: 'Mode A: Snyk scan results'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # commit-back of the updated instruction file
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+
+      - name: Run Snyk code test
+        run: |
+          set +e
+          snyk code test . --sarif-file-output=snyk-code-raw.json
+          code=$?
+          echo "Snyk exit code: $code"
+          if [ ! -s snyk-code-raw.json ]; then
+            echo "::error::Snyk produced no SARIF output (exit code $code)"
+            exit 1
+          fi
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+
+      # Commit-back identity is set to the author of the triggering commit.
+      # The connector reads the Adapt committer email from `git log -1`, so the
+      # Mode B job (which checks out the branch after this job's commit-back)
+      # will still attribute its CWEs to the real author, not to a bot.
+      - name: Use triggering commit's author for commit-back
+        run: |
+          echo "ASPEN_GIT_USER_EMAIL=$(git log -1 --format=%ae)" >> "$GITHUB_ENV"
+          echo "ASPEN_GIT_USER_NAME=$(git log -1 --format=%an)" >> "$GITHUB_ENV"
+
+      - name: Aspen Guardian + Adapt (scan results)
+        uses: SecurityJourney/aspen-connector@v0.2.0
+        with:
+          api_token: ${{ secrets.SECURITYJOURNEY_TOKEN }}
+          scan_results_path: snyk-code-raw.json
+          instruction_file_path: .github/aspen-test/scan-results-instructions.md
+          commit_message: 'Aspen test (Mode A, scan results): update instructions'
+
+      - name: Show updated instructions
+        if: always()
+        run: cat .github/aspen-test/scan-results-instructions.md
+
+      - name: Upload Snyk SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snyk-code-sarif
+          path: snyk-code-raw.json
+          if-no-files-found: ignore
+
+  cwes:
+    name: 'Mode B: hard-coded CWEs'
+    # Sequenced after Mode A. Both jobs push to the same branch, so running
+    # them in parallel would make the second push fail as non-fast-forward.
+    needs: scan-results
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      # Check out the branch tip (not github.sha) so this job picks up Mode A's
+      # commit-back and can push on top of it. Adapt still records against
+      # GITHUB_SHA, the original pushed commit.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Aspen Guardian + Adapt (CWE list)
+        uses: SecurityJourney/aspen-connector@v0.2.0
+        with:
+          api_token: ${{ secrets.SECURITYJOURNEY_TOKEN }}
+          cwes: '["CWE-89", "CWE-79", "CWE-798"]'
+          instruction_file_path: .github/aspen-test/cwes-instructions.md
+          commit_message: 'Aspen test (Mode B, CWE list): update instructions'
+
+      - name: Show updated instructions
+        if: always()
+        run: cat .github/aspen-test/cwes-instructions.md
