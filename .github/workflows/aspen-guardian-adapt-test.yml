@@ -9,6 +9,9 @@ name: Aspen Guardian + Adapt Test
 # only push and pull_request events, so workflow_dispatch is not an option.
 # Each mode writes to its own instruction file under .github/aspen-test/ so
 # the demo's .github/ai-instructions.md is never touched.
+#
+# Targets the dev environment (api.securityjourney.dev; Guardian goes to
+# my.securityjourney.dev) using the SECURITYJOURNEY_DEV_TOKEN secret.
 
 on:
   push:
@@ -60,7 +63,8 @@ jobs:
       - name: Aspen Guardian + Adapt (scan results)
         uses: SecurityJourney/aspen-connector@v0.2.0
         with:
-          api_token: ${{ secrets.SECURITYJOURNEY_TOKEN }}
+          api_token: ${{ secrets.SECURITYJOURNEY_DEV_TOKEN }}
+          api_domain: api.securityjourney.dev
           scan_results_path: snyk-code-raw.json
           instruction_file_path: .github/aspen-test/scan-results-instructions.md
           commit_message: 'Aspen test (Mode A, scan results): update instructions'
@@ -99,7 +103,8 @@ jobs:
       - name: Aspen Guardian + Adapt (CWE list)
         uses: SecurityJourney/aspen-connector@v0.2.0
         with:
-          api_token: ${{ secrets.SECURITYJOURNEY_TOKEN }}
+          api_token: ${{ secrets.SECURITYJOURNEY_DEV_TOKEN }}
+          api_domain: api.securityjourney.dev
           cwes: '["CWE-89", "CWE-79", "CWE-798"]'
           instruction_file_path: .github/aspen-test/cwes-instructions.md
           commit_message: 'Aspen test (Mode B, CWE list): update instructions'
