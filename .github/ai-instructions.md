@@ -1,3 +1,7 @@
 # AI Coding Instructions
 
-No security-specific guidance yet. Aspen Guardian keeps this file updated based on scan findings.
+Aspen Guardian keeps this file updated based on scan findings.
+
+## Security
+
+- Never concatenate or interpolate untrusted input into SQL. Use parameterized queries for values and allowlists for dynamic identifiers.
